@@ -1,7 +1,0 @@
-#!/bin/sh
-# Launch WinISD 0.7.0.950 from its dedicated Wine prefix (Wine Flatpak).
-exec flatpak run \
-  --env=WINEPREFIX=/var/data/winisd \
-  --command=wine \
-  org.winehq.Wine \
-  'C:\Program Files (x86)\WinISD\winisd.exe' "$@"

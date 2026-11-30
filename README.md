@@ -1,62 +1,89 @@
 # clankISD
 
-Reproducible, per-user setup for running **WinISD 0.7.0.950** on Linux with Wine from the official [Wine Flatpak](https://flathub.org/apps/org.winehq.Wine).
+Convert [Parts Express](https://www.parts-express.com/) loudspeaker driver data into WinISD `.wdr` driver files.
 
-Tested on Linux Mint 22.3 (Ubuntu 24.04 base), X11, Flatpak 1.14, Wine 11.0.
+Parts Express product pages expose their Thiele-Small parameters through the site's item API. `pe2wdr.py` fetches one or more products by SKU or model, converts the published values to SI units, and writes WinISD driver files.
 
-## Requirements
-
-- x86_64 Linux with Flatpak and Flathub access
-- `curl`
-- `python3` with Pillow for icon extraction (optional; the menu falls back to a theme icon)
-- ~3 GB free disk for the Flatpak runtime, Wine, and the prefix
-- Network access on first install
-
-## Install
+## Usage
 
 ```sh
-git clone https://github.com/joesphan/clankISD.git
-cd clankISD
-./install.sh
+./pe2wdr.py 295-374                      # by Parts Express SKU
+./pe2wdr.py RS180-4 UM18-22 PS95-8       # by model, several at once
+./pe2wdr.py 295-374 -o drivers/          # choose output directory
+./pe2wdr.py 295-374 --json               # dump the raw API record
 ```
 
-Then launch **WinISD** from the application menu, or run `winisd`.
+Output is named `<Brand> <Model>.wdr`, e.g. `Dayton Audio RS180-4.wdr`. Missing parameters are reported on stderr.
 
-The script is idempotent: it installs what is missing and refreshes the launcher, desktop entry, and icon on every run.
+## Field mapping
 
-## What it sets up
+All values are converted to the SI units WinISD stores in `.wdr` files.
 
-| Item | Path |
-|---|---|
-| Wine 11.0 Flatpak (`org.winehq.Wine`, branch `stable-24.08`) | per-user Flatpak installation |
-| Dedicated Wine prefix | `~/.var/app/org.winehq.Wine/data/winisd` |
-| WinISD | `C:\Program Files (x86)\WinISD\winisd.exe` inside the prefix |
-| Launcher | `~/.local/bin/winisd` |
-| Menu entry | `~/.local/share/applications/winisd.desktop` |
-| Icon | `~/.local/share/icons/hicolor/<N>x<N>/apps/winisd.png` (every size embedded in `winisd.exe`) |
+| WinISD | Parts Express field | Conversion |
+|---|---|---|
+| `Qts` | `custitem_pe_total_q_qts` | — |
+| `Znom` | `custitem_pe_impedance` | — |
+| `Fs` | `custitem_pe_resonant_frequency_fs` | — |
+| `Pe` | `custitem_pe_power_handling_rms` | — |
+| `SPL` | `custitem_pe_sensitivity` | — |
+| `Re` | `custitem_pe_dc_resistance_re` | — |
+| `Le` | `custitem_pe_voice_coil_inductance_le` | mH → H |
+| `BL` | `custitem_pe_bl_product_bl` | — |
+| `Xmax` | `custitem_pe_max_linear_excursion` | mm → m |
+| `Cms` | `custitem_pe_mech_comp_suspension` | mm/N → m/N |
+| `Qms` | `custitem_pe_mechanical_q_qms` | — |
+| `Qes` | `custitem_pe_electromagnetic_q_qes` | — |
+| `Mms` | `custitem_pe_diaphragm_mass_airload` | g → kg |
+| `Sd` | `custitem_pe_surface_area_of_cone_sd` | cm² → m² |
+| `Vas` | `custitem_pe_compliance_equiv_volume` | ft³ → m³ |
 
-## Implementation notes
+WinISD calculates the remaining fields (`Vd`, `Rms`, `Dd`, `EBP`, `no`, …) from these; `.wdr` files with only the core block load correctly.
 
-- The Flatpak branch is pinned to `stable-24.08` (Wine 11.0); it matches the freedesktop 24.08 runtime available in Flatpak 1.14 on Mint 22.3.
-- `flatpak override --user --filesystem=home org.winehq.Wine` is applied so WinISD's Open/Save dialogs can reach project files outside the default XDG folders.
-- The launcher passes `WINEPREFIX=/var/data/winisd`, the sandbox path of `~/.var/app/org.winehq.Wine/data/winisd`.
-- WinISD's installer runs `oalinst.exe` and installs OpenAL into the prefix, which satisfies `openal32.dll`.
-- WinISD is free to use, but its licence forbids redistribution. This repository therefore contains no WinISD binaries or artwork: `install.sh` downloads `winisd-07x.exe` from [Linearteam](https://www.linearteam.org/) and extracts the icon from the local installation.
+## Output format
 
-## Uninstall
+`.wdr` is a plain-text INI file with a single `[Driver]` section, `Key=Value` lines, decimal points, and CRLF line endings:
 
-```sh
-./uninstall.sh          # launcher, menu entry, icons
-./uninstall.sh --purge  # also the Wine prefix and cached installer
-flatpak uninstall --user org.winehq.Wine   # remove Wine itself
+```ini
+[Driver]
+Brand=Dayton Audio
+Model=RS180-4
+ProvidedBy=Parts Express (SKU 295-374)
+Qts=0.46
+Znom=4
+Fs=38.4
+Pe=60
+SPL=89.2
+Re=3.1
+Le=0.00045
+BL=4.71
+Xmax=0.006
+Cms=0.00097
+Qms=2.13
+Qes=0.59
+Mms=0.0178
+Sd=0.01247
+Vas=0.0212376349
 ```
+
+## Installing into WinISD
+
+WinISD reads drivers from its `drivers` folder. Copy the generated files there, or use **Load** in the New Project dialog to import a single file.
+
+Under Wine, the default clankISD prefix path is:
+
+```
+~/.var/app/org.winehq.Wine/data/winisd/drive_c/Program Files (x86)/WinISD/drivers
+```
+
+## Caveats
+
+- Parts Express publishes nominal datasheet values, not measured ones.
+- `Vas` is published in ft³ on the US site.
+- Dual-voice-coil wiring is not encoded; `numVC`/`VCCon` are left at WinISD's defaults.
+- Fields the product API omits are listed when a file is generated; WinISD may derive some of them, others stay blank.
 
 ## Layout
 
 ```
-install.sh                  # end-to-end setup
-uninstall.sh                # removal (optionally --purge)
-files/winisd                # launcher installed to ~/.local/bin
-files/winisd.desktop.in     # menu entry template
-tools/extract-icon.py       # pulls the icon out of winisd.exe
+pe2wdr.py       # the converter
 ```
